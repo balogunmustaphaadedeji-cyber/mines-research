@@ -1,0 +1,27 @@
+# One Render Web Service: FastAPI serves the React frontend and API.
+# Free Render services do not have persistent disks. Research history may be
+# lost when the service restarts or is redeployed.
+services:
+  - type: web
+    name: mines-research
+    runtime: python
+    plan: free
+    buildCommand: |
+      pip install -r requirements.txt
+      cd frontend
+      npm install
+      npm run build
+      cd ..
+      rm -rf static
+      mkdir -p static
+      cp -r frontend/dist/* static/
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: DATA_DIR
+        value: ./data
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:///./data/mines_research.db
+      - key: DEBUG
+        value: "false"
