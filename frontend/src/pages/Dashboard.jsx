@@ -1,63 +1,66 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import api from '../services/api'
 
 export default function Dashboard() {
-  const [health, setHealth] = useState(null)
-  const [stats, setStats] = useState(null)
-  const [err, setErr] = useState(null)
-
+  const { user, health, refresh } = useAuth()
+  const [cfg, setCfg] = useState(null)
+  const [perf, setPerf] = useState(null)
   useEffect(() => {
-    Promise.all([api.health(), api.statistics()])
-      .then(([h, s]) => { setHealth(h); setStats(s) })
-      .catch((e) => setErr(e.message))
-  }, [])
+    api.predictConfig().then(setCfg).catch(() => {})
+    api.publicPerformance().then(setPerf).catch(() => {})
+    refresh()
+  }, [refresh])
+  const price = health?.price_per_round_naira ?? cfg?.price_per_round_naira ?? 100
+  const freeLeft = user?.free_predictions_remaining ?? 0
+  const credits = user?.unused_payment_credits ?? 0
 
   return (
     <div>
-      <h1 style={{ fontSize: '1.3rem', marginBottom: '0.9rem' }}>Dashboard</h1>
+      <h1 className="page-title">Dashboard</h1>
       <div className="alert alert-warning">
-        <strong>NO VERIFIED ALGORITHM.</strong> Spribe publishes SHA-512 of combined seeds → decimal,
-        but does not document the conversion to mine positions. All candidate boards are research
-        hypotheses only. Never treat predicted tiles as confirmed safe.
+        Research-based prediction suggestions only. <strong>Not guaranteed</strong>. You may win or lose.
+        The platform does not control outcomes and never holds your stakes.
       </div>
-      {err && <div className="alert alert-danger">API: {err}</div>}
-      <div className="stats-grid mb-2">
-        <div className="stat"><div className="val">{stats?.total_rounds ?? '—'}</div><div className="lbl">Rounds stored</div></div>
-        <div className="stat"><div className="val">{stats?.hash_matches ?? '—'}</div><div className="lbl">Hash matches</div></div>
-        <div className="stat"><div className="val">{stats?.rounds_with_exact_candidate_match ?? '—'}</div><div className="lbl">Exact candidate hits*</div></div>
-        <div className="stat"><div className="val" style={{ fontSize: '0.95rem', color: 'var(--warn)' }}>UNVERIFIED</div><div className="lbl">Global status</div></div>
-      </div>
-      <p className="text-muted" style={{ fontSize: '0.78rem', marginBottom: '1rem' }}>
-        * Exact hits on single rounds do not verify an algorithm. Multiple independent rounds required.
-      </p>
-      <div className="card">
-        <h2>Quick actions</h2>
-        <div className="btn-group">
-          <Link to="/research" className="btn btn-primary">Run Research</Link>
-          <Link to="/algorithms" className="btn">View Algorithms</Link>
-          <Link to="/history" className="btn">History</Link>
+      <div className="grid-2">
+        <div className="card">
+          <h2>Your access</h2>
+          <p>Free predictions left: <strong>{freeLeft}</strong></p>
+          <p>Unused payment credits: <strong>{credits}</strong></p>
+          <p>Price per prediction: <strong>₦{Number(price).toLocaleString()}</strong></p>
+          <div style={{ marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Link to="/predict" className="btn btn-primary">Get prediction</Link>
+            <Link to="/account" className="btn">Pay ₦{Number(price).toLocaleString()}</Link>
+          </div>
+        </div>
+        <div className="card">
+          <h2>How it works</h2>
+          <ol style={{ paddingLeft: 18, lineHeight: 1.7, fontSize: 14 }}>
+            <li>One free prediction if eligible.</li>
+            <li>Each extra prediction costs ₦{Number(price).toLocaleString()}.</li>
+            <li>Paystack confirms payment on the server.</li>
+            <li>One payment = one prediction credit.</li>
+            <li>Play independently; optionally submit a review.</li>
+          </ol>
         </div>
       </div>
-      <div className="card">
-        <h2>System</h2>
-        {health ? (
-          <ul style={{ listStyle: 'none', fontSize: '0.88rem' }}>
-            <li>API: <span className="badge badge-match">{health.status}</span></li>
-            <li className="mt-1">Board: <span className="badge badge-unverified">{health.board_algorithm_status}</span></li>
-            <li className="mt-1 text-muted">{health.message}</li>
-          </ul>
-        ) : <p className="text-muted">Loading…</p>}
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>History retention</h2>
+        <p>Prediction details are kept for <strong>{cfg?.history_retention_hours ?? 48} hours</strong>, then deleted. Payments are preserved.</p>
       </div>
-      <div className="card">
-        <h2>Pre-round analysis</h2>
-        <div className="alert alert-info" style={{ marginBottom: 0 }}>
-          <strong>NOT POSSIBLE WITH AVAILABLE INFORMATION</strong>
-          <p className="mt-1" style={{ marginBottom: 0 }}>
-            Server seed is only revealed after the round. The pre-round commitment hash cannot reconstruct the board.
-          </p>
+      {perf && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h2>Community review sample</h2>
+          <p style={{ fontSize: 13, opacity: 0.8 }}>User-submitted only. Sample: {perf.sample_size}</p>
+          <div className="stats-row">
+            {Object.entries(perf.outcome_counts || {}).map(([k, v]) => (
+              <div key={k} className="stat-chip"><span className="stat-val">{v}</span><span className="stat-lbl">{k}</span></div>
+            ))}
+          </div>
+          <Link to="/performance" className="btn btn-sm" style={{ marginTop: 8 }}>Performance</Link>
         </div>
-      </div>
+      )}
     </div>
   )
 }

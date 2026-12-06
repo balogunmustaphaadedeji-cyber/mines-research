@@ -1,39 +1,28 @@
-# Deploy Mines Research on Render (one free Web Service)
+# Render Blueprint deployment
 
-## Before you start
-This configuration uses Render's free Web Service. Free services do not include a
-persistent disk, so SQLite research history can be lost when the service restarts
-or is redeployed. The app itself can still run. If you need durable history, use a
-paid persistent disk or a managed external database.
+This repository is deployed using the root `render.yaml` Blueprint.
 
-## 1. Put the project on GitHub
-Create a new GitHub repository. Extract this ZIP on your PC, open the
-`mines-research-unified` folder, and upload the *contents* of that folder to the
-repository root. The root must contain `render.yaml`, `requirements.txt`, `app/`,
-and `frontend/` (not an extra nested project folder).
+## Required environment variables
 
-## 2. Create the Render service
-1. Sign in to Render and connect your GitHub account.
-2. Choose **New +** → **Blueprint**.
-3. Select the repository you just created.
-4. Review the service and choose **Apply**.
-5. Wait for the build and deployment to finish.
+- `DATABASE_URL` — Supabase PostgreSQL connection string (required).
+- `JWT_SECRET` — long random signing secret.
+- `ADMIN_EMAIL` — owner/admin email for first registration.
+- `PAYSTACK_SECRET_KEY` — Paystack secret key.
+- `PAYSTACK_PUBLIC_KEY` — matching public key.
+- `PAYSTACK_MODE` — `test` first, then `live`.
+- `PAYMENTS_ENABLED` — bootstrap default; runtime payments must also be enabled in Admin settings.
+- `CORS_ORIGINS` — exact deployed origin.
 
-Render runs the build in its own cloud environment. You do not need to install
-Python, Node.js, or build the React app on your PC.
+`DATABASE_URL` is intentionally `sync: false` in the Blueprint. Supply it in Render's environment settings; never commit it.
 
-## 3. Open and test
-Open the `.onrender.com` URL shown by Render.
-Check `/api/health` and `/docs` on the same domain.
+## Supabase
 
-## Data use on your PC
-The ZIP is only about 35 KB. Uploading it to GitHub uses very little data.
-The frontend build and backend installation happen on Render, not your PC.
-Avoid running `npm install`, local builds, or repeated ZIP uploads unless needed.
-After deployment, ordinary use consumes data like any website; large file uploads
-and repeated refreshes use more.
+Run the initial schema SQL for a new database. If the old v2.1.2 schema has already been applied, run migration `002_correct_pay_per_round_price.sql` to correct the ₦100/100-kobo seed error without overwriting a price already changed by an admin.
 
-## Important research limitation
-The candidate tile algorithms are unverified. This app is a research recorder and
-comparison tool, not a reliable future-mine predictor. Do not treat any tile as
-confirmed safe.
+## Paystack
+
+Set test keys first and configure `https://YOUR_DOMAIN/api/payments/webhook` for `charge.success`. Only enable payments after testing the full flow.
+
+## History cleanup
+
+Enable `pg_cron` in Supabase Database > Extensions and run `supabase/cleanup_cron.sql`. Verify the scheduled job in `cron.job`. Without this step, 48-hour expiry timestamps are recorded but deletion is not automatic.

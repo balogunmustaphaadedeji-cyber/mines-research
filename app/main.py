@@ -1,7 +1,3 @@
-"""
-Mines Research – single process serves API + built React frontend.
-One folder, one deploy.
-"""
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
@@ -9,17 +5,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from app.core.config import get_settings
-from app.core.database import init_db
+from app.core.database import init_db, AsyncSessionLocal
 from app.api.routes import router
+from app.api.prediction_routes import router as prediction_router
+from app.services import settings_service as ss
+
+# Register all models
+from app.models import (  # noqa: F401
+    User, Payment, Prediction, RoundReview, Round,
+    AppSetting, PaymentMethod, AlgorithmVersion, AdminAuditLog,
+)
 
 settings = get_settings()
-
-ROOT = Path(__file__).resolve().parent.parent  # project root (unified)
-
-STATIC_CANDIDATES = [
-    ROOT / "static",                 # production: npm build output copied here
-    ROOT / "frontend" / "dist",      # after local npm run build
-]
+ROOT = Path(__file__).resolve().parent.parent
+STATIC_CANDIDATES = [ROOT / "static", ROOT / "frontend" / "dist"]
 
 
 def find_static_dir():
@@ -32,28 +31,35 @@ def find_static_dir():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    # Seed defaults
+    async with AsyncSessionLocal() as db:
+        try:
+            await ss.ensure_default_payment_methods(db)
+            await ss.ensure_default_algorithm(db)
+            await db.commit()
+        except Exception:
+            await db.rollback()
     yield
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description=(
-        "Mines Research – SportyBet/Spribe seed analysis and candidate board algorithms. "
-        "No board algorithm is verified."
-    ),
+    description="Mines Research v2 – Pay-per-round experimental predictions. No verified board algorithm.",
     lifespan=lifespan,
 )
 
+origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins if origins != ["*"] else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(router, prefix="/api")
+app.include_router(prediction_router, prefix="/api")
 
 
 @app.get("/api")
@@ -63,11 +69,6 @@ async def api_root():
         "version": settings.APP_VERSION,
         "docs": "/docs",
         "health": "/api/health",
-        "status": {
-            "hash_engine": "implemented",
-            "board_engine": "research_candidates_only",
-            "verified_board_algorithm": False,
-        },
     }
 
 
@@ -88,8 +89,4 @@ if static_dir:
 else:
     @app.get("/")
     async def no_frontend():
-        return {
-            "message": "API running. Build frontend: ./build.sh then restart.",
-            "docs": "/docs",
-            "health": "/api/health",
-        }
+        return {"message": "API running. Build frontend with ./build.sh", "docs": "/docs"}
