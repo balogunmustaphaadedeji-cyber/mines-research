@@ -5,60 +5,100 @@ const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [admin, setAdmin] = useState(false)
   const [health, setHealth] = useState(null)
+  const [loading, setLoading] = useState(true)
 
-  const refresh = useCallback(async () => {
+  const refreshMe = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token')
-      if (!token) {
-        setUser(null)
-        return null
-      }
       const me = await api.me()
       setUser(me)
       return me
     } catch {
-      localStorage.removeItem('token')
       setUser(null)
       return null
     }
   }, [])
 
-  useEffect(() => {
-    ;(async () => {
+  const ensureGuest = useCallback(async () => {
+    const token = localStorage.getItem('token')
+    const role = localStorage.getItem('role')
+    if (role === 'admin' && token) {
+      setAdmin(true)
+      setLoading(false)
       try {
         const h = await api.health()
         setHealth(h)
+      } catch {}
+      return
+    }
+    if (token && role !== 'admin') {
+      api.setToken(token)
+      try {
+        const me = await api.me()
+        setUser(me)
+        const h = await api.health()
+        setHealth(h)
+        setLoading(false)
+        return
       } catch {
-        setHealth(null)
+        localStorage.removeItem('token')
+        localStorage.removeItem('role')
       }
-      await refresh()
-      setLoading(false)
-    })()
-  }, [refresh])
+    }
+    // Create new guest session
+    try {
+      const res = await api.createGuest()
+      localStorage.setItem('token', res.access_token)
+      localStorage.setItem('role', 'guest')
+      api.setToken(res.access_token)
+      setUser(res.user)
+      const h = await api.health()
+      setHealth(h)
+    } catch (e) {
+      console.error('Guest session failed', e)
+    }
+    setLoading(false)
+  }, [])
 
-  const login = async (email, password) => {
-    const data = await api.login({ email, password })
-    localStorage.setItem('token', data.token)
-    setUser(data.user)
-    return data.user
-  }
-
-  const register = async (email, password, display_name) => {
-    const data = await api.register({ email, password, display_name })
-    localStorage.setItem('token', data.token)
-    setUser(data.user)
-    return data.user
-  }
+  useEffect(() => {
+    ensureGuest()
+  }, [ensureGuest])
 
   const logout = () => {
     localStorage.removeItem('token')
+    localStorage.removeItem('role')
+    api.setToken(null)
     setUser(null)
+    setAdmin(false)
+    // Recreate guest
+    ensureGuest()
+  }
+
+  const adminLogin = async (code) => {
+    const res = await api.adminLogin(code)
+    localStorage.setItem('token', res.access_token)
+    localStorage.setItem('role', 'admin')
+    api.setToken(res.access_token)
+    setAdmin(true)
+    setUser(null)
+    return res
+  }
+
+  const adminLogout = async () => {
+    try { await api.adminLogout() } catch {}
+    localStorage.removeItem('token')
+    localStorage.removeItem('role')
+    api.setToken(null)
+    setAdmin(false)
+    await ensureGuest()
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, health, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{
+      user, admin, health, loading,
+      refreshMe, logout, adminLogin, adminLogout, ensureGuest,
+    }}>
       {children}
     </AuthContext.Provider>
   )

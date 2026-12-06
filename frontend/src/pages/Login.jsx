@@ -61,7 +61,7 @@ export default function Login() {
           )}
         </p>
         <div className="alert alert-info" style={{ marginTop: 16, marginBottom: 0 }}>
-          Free plan: one analysis per account. Paid: ₦10,000 / 24 hours full access.
+          Free: one prediction per eligible account. After that, each prediction costs ₦100. One successful payment unlocks one prediction round.
         </div>
       </div>
     </div>

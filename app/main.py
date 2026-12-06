@@ -4,13 +4,14 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+
 from app.core.config import get_settings
 from app.core.database import init_db, AsyncSessionLocal
 from app.api.routes import router
 from app.api.prediction_routes import router as prediction_router
 from app.services import settings_service as ss
 
-# Register all models
+# Register all models so metadata is complete
 from app.models import (  # noqa: F401
     User, Payment, Prediction, RoundReview, Round,
     AppSetting, PaymentMethod, AlgorithmVersion, AdminAuditLog,
@@ -31,7 +32,6 @@ def find_static_dir():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    # Seed defaults
     async with AsyncSessionLocal() as db:
         try:
             await ss.ensure_default_payment_methods(db)
@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="Mines Research v2 – Pay-per-round experimental predictions. No verified board algorithm.",
+    description="Mines Research – Pay-per-round experimental predictions. Anonymous guest sessions. Not a verified winning system.",
     lifespan=lifespan,
 )
 

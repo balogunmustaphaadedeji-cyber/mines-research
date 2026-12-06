@@ -1,16 +1,15 @@
 from typing import Optional, List
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field
 
 
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(..., min_length=8)
-    display_name: Optional[str] = None
+class GuestSessionResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: dict
 
 
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
+class AdminLoginRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=128)
 
 
 class ResearchRequest(BaseModel):
@@ -24,27 +23,13 @@ class ResearchRequest(BaseModel):
     supplied_hash: Optional[str] = None
 
 
-class CalculateRequest(BaseModel):
-    server_seed: str
-    client_seed: str
-    nonce: Optional[str] = None
-    combination_method: str = "direct"
-    mine_count: int = Field(3, ge=1, le=24)
-
-
 class InitPaymentRequest(BaseModel):
     callback_url: str
-    method: str = "paystack"  # paystack | bank_transfer
+    method: str = "paystack"
 
 
 class VerifyPaymentRequest(BaseModel):
     reference: str
-
-
-class BankTransferSubmit(BaseModel):
-    reference: str
-    bank_reference: str
-    evidence_url: Optional[str] = None
 
 
 class PredictRequest(BaseModel):
@@ -55,14 +40,14 @@ class PredictRequest(BaseModel):
     seed_status: str = "unknown"
     nonce: Optional[str] = None
     combination_method: str = "direct"
-    payment_reference: Optional[str] = None  # for paid rounds
+    payment_reference: Optional[str] = None
 
 
 class ReviewSubmit(BaseModel):
     outcome_label: str = Field(..., description="4/4 | 3/4 | 2/4 | 1/4 | 0/4 | abandoned | unknown")
     actual_mine_positions: Optional[List[int]] = None
     stake_amount_naira: Optional[float] = None
-    financial_outcome: Optional[str] = None  # win | loss | break_even | not_reported
+    financial_outcome: Optional[str] = None
     financial_profit_naira: Optional[float] = None
     screenshot_url: Optional[str] = None
     comments: Optional[str] = None
@@ -83,7 +68,6 @@ class AdminSettingsUpdate(BaseModel):
     maintenance_mode: Optional[bool] = None
     announcement: Optional[str] = None
     active_algorithm_version: Optional[str] = None
-    bank_transfer_instructions: Optional[str] = None
 
 
 class PaymentMethodUpdate(BaseModel):

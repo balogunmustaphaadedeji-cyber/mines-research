@@ -1,52 +1,55 @@
-# Deploy on Render
+# Deploy Mines Research on Render (SQLite + Persistent Disk)
 
-## 1. Supabase
+## Overview
+- **Database:** SQLite on Render persistent disk at `/data/mines_research.db`
+- **Auth:** Anonymous guest sessions for customers; temporary `ADMIN_CODE` for admin
+- **Payments:** Paystack Checkout (₦100 per prediction, configurable)
+- **No Supabase**
 
-1. Create project at supabase.com.
-2. Run `supabase/migrations/001_initial_schema.sql` in the SQL editor.
-3. Copy the **URI** connection string (pooler recommended):
-   `postgresql://postgres.[ref]:[password]@aws-0-….pooler.supabase.com:6543/postgres`
-4. Optionally enable `pg_cron` and schedule:
-   `SELECT cron.schedule('cleanup-expired-preds', '15 * * * *', $$SELECT * FROM cleanup_expired_predictions()$$);`
+## 1. Create Web Service
+Use the included `render.yaml` Blueprint, or create a Web Service manually:
 
-## 2. Render Web Service
+- **Runtime:** Python 3
+- **Build command:**
+  ```
+  pip install -r requirements.txt
+  cd frontend && npm install && npm run build && cd ..
+  rm -rf static && mkdir -p static && cp -r frontend/dist/* static/
+  ```
+- **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health check path:** `/api/health`
 
-- **Runtime**: Python 3
-- **Build command**: `./build.sh`
-- **Start command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- **Health check path**: `/api/health`
+## 2. Persistent Disk (required)
+- **Name:** `mines-research-data`
+- **Mount path:** `/data`
+- **Size:** 1 GB (enough for SQLite)
 
-### Environment
+Without the disk, data is lost on every deploy.
 
-```
-JWT_SECRET=<long random>
-ADMIN_EMAIL=your@email.com
-DATABASE_URL=postgresql://...
-PAYSTACK_SECRET_KEY=sk_test_...
-PAYSTACK_PUBLIC_KEY=pk_test_...
-PAYSTACK_MODE=test
-PAYMENTS_ENABLED=false
-CORS_ORIGINS=https://your-app.onrender.com
-```
+## 3. Environment Variables
 
-Set `PAYMENTS_ENABLED=true` (or enable in Admin Settings) only after webhook is configured.
+| Variable | Required | Notes |
+|----------|----------|-------|
+| `DATABASE_URL` | Yes | `sqlite+aiosqlite:////data/mines_research.db` |
+| `DATA_DIR` | Yes | `/data` |
+| `JWT_SECRET` | Yes | Long random string (Render can generate) |
+| `ADMIN_CODE` | Yes | Private code for admin login (never commit) |
+| `PAYSTACK_SECRET_KEY` | For payments | From Paystack dashboard |
+| `PAYSTACK_PUBLIC_KEY` | Optional | If needed by frontend |
+| `PAYSTACK_WEBHOOK_SECRET` | Recommended | Or use secret key for HMAC |
+| `PAYMENTS_ENABLED` | — | `true` when ready |
+| `PAYSTACK_MODE` | — | `test` or `live` |
+| `FRONTEND_URL` | Recommended | `https://your-service.onrender.com` |
+| `PAYSTACK_CALLBACK_URL` | Recommended | Same as FRONTEND_URL + `/` |
+| `CORS_ORIGINS` | — | `*` or your domain |
 
-## 3. Paystack webhook
+## 4. Paystack Webhook
+Set webhook URL in Paystack to:
+`https://your-service.onrender.com/api/payments/webhook`
 
-URL: `https://your-app.onrender.com/api/payments/webhook`  
-Events: `charge.success`
+## 5. Admin Access
+Open `/admin-login` and enter the `ADMIN_CODE` from environment variables.
+Session lasts 2 hours. The code is never stored in the database.
 
-## 4. Scheduled cleanup (alternative to pg_cron)
-
-Use Render Cron Job or an external scheduler:
-
-```
-POST https://your-app.onrender.com/api/admin/cleanup-expired
-Authorization: Bearer <admin-jwt>
-```
-
-Or call the SQL function from Supabase.
-
-## 5. First admin
-
-Register once with the email set in `ADMIN_EMAIL`. That account is admin + primary owner.
+## 6. First Deploy
+Tables are created automatically on startup via SQLAlchemy `create_all`.

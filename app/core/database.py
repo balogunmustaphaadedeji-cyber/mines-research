@@ -5,34 +5,29 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-# Ensure data directory exists for local SQLite fallback
-Path(settings.DATA_DIR).mkdir(parents=True, exist_ok=True)
+# Ensure data directory exists (Render persistent disk at /data, or local fallback)
+data_dir = Path(settings.DATA_DIR)
+try:
+    data_dir.mkdir(parents=True, exist_ok=True)
+except Exception:
+    # Fallback for local dev when /data is not writable
+    data_dir = Path("./data")
+    data_dir.mkdir(parents=True, exist_ok=True)
 
 db_url = settings.DATABASE_URL
 
-# Normalize SQLite path under DATA_DIR
-if db_url.startswith("sqlite") and "://" in db_url:
-    if "///./" in db_url or db_url.endswith("mines_research.db"):
-        db_path = Path(settings.DATA_DIR) / "mines_research.db"
-        db_url = f"sqlite+aiosqlite:///{db_path}"
+# Normalize SQLite URL to absolute path under DATA_DIR
+if "sqlite" in db_url:
+    db_path = data_dir / "mines_research.db"
+    db_url = f"sqlite+aiosqlite:///{db_path.resolve()}"
 
-# Convert postgres:// to postgresql+asyncpg://
-if db_url.startswith("postgres://"):
-    db_url = db_url.replace("postgres://", "postgresql+asyncpg://", 1)
-elif db_url.startswith("postgresql://") and "+asyncpg" not in db_url:
-    db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-
-# SQLite uses NullPool with aiosqlite in this deployment, so SQLAlchemy's
-# pool_size/max_overflow options are not valid for that dialect. PostgreSQL
-# uses a bounded connection pool. Keep the options dialect-specific.
 engine_options = {
     "echo": settings.DEBUG,
     "future": True,
 }
 
-if db_url.startswith("sqlite"):
-    # Do not pass pool_size/max_overflow to SQLite's NullPool.
-    # SQLite is suitable for local development, not multi-instance production.
+if "sqlite" in db_url:
+    # SQLite NullPool — no pool_size/max_overflow
     pass
 else:
     engine_options.update({
@@ -65,8 +60,6 @@ async def get_db():
 
 
 async def init_db():
-    """Create tables if they do not exist (dev / first boot).
-    Production should apply supabase/migrations/*.sql instead.
-    """
+    """Create all tables on first startup. Data persists on Render disk at /data."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

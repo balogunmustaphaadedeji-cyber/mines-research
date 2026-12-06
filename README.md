@@ -1,46 +1,30 @@
-# Mines Research v2.1.2 — Pay Per Round
+# Mines Research v3 — Pay Per Round
 
-## Business model
+Professional light-themed experimental prediction platform.
 
-| Item | Detail |
-|------|--------|
-| Free | 1 prediction per eligible new account (admin-configurable) |
-| Paid | **₦100 per prediction** (admin-configurable) |
-| Rule | **One successful payment unlocks exactly one prediction** |
-| Unlock | After server-side Paystack verify or signed webhook (never frontend-only) |
+## Features
+- **Anonymous guest sessions** — no customer registration
+- **One free prediction**, then ₦100 (configurable) per additional prediction via Paystack
+- **Admin access** via temporary `ADMIN_CODE` environment variable (2-hour sessions)
+- **SQLite** on Render persistent disk (`/data`)
+- **Light theme** — clean white/grey UI with green brand colour
 
-No daily subscription. No ₦10,000 access window. Each additional prediction requires a new payment.
+## Local development
+```bash
+# Backend
+export DATA_DIR=./data
+export DATABASE_URL=sqlite+aiosqlite:///./data/mines_research.db
+export JWT_SECRET=dev-secret
+export ADMIN_CODE=12345
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
 
-## Auth
-
-Custom JWT (not Supabase Auth). Supabase is the **Postgres database**.
-
-## Required env (Render)
-
-```
-DATABASE_URL=postgresql://…          # Supabase
-JWT_SECRET=…
-ADMIN_EMAIL=…
-PAYSTACK_SECRET_KEY=sk_test_…
-PAYSTACK_PUBLIC_KEY=pk_test_…
-PAYSTACK_MODE=test
-PAYMENTS_ENABLED=false               # or enable in Admin
-CORS_ORIGINS=https://your-app.onrender.com
+# Frontend (separate terminal)
+cd frontend && npm install && npm run dev
 ```
 
-## Setup
+## Production
+See `DEPLOY_RENDER.md` and `render.yaml`.
 
-1. Run `supabase/migrations/001_initial_schema.sql`
-2. Set `DATABASE_URL` on Render to Supabase
-3. Webhook: `https://YOUR_DOMAIN/api/payments/webhook` → `charge.success`
-4. Register with `ADMIN_EMAIL`
-5. Optional cleanup: `SELECT * FROM cleanup_expired_predictions();` on a schedule
-
-## Honesty
-
-Predictions are experimental research suggestions. Results are not guaranteed. Users play independently with their own funds.
-
-
-## Render database configuration (important)
-
-The application now selects SQLAlchemy pool options by database dialect, so SQLite will no longer crash at startup with `pool_size` / `max_overflow` errors. However, for a real production deployment, set the Render environment variable `DATABASE_URL` to your Supabase PostgreSQL connection string. If Render still has a SQLite URL saved from an earlier Blueprint deployment, the app will use SQLite until you replace that environment variable. Do not put database credentials in source control. After changing `DATABASE_URL`, redeploy the service.
+## Important
+Experimental research tool only. Not a verified winning system.

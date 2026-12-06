@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import MinesBoard from '../components/MinesBoard'
@@ -32,7 +31,7 @@ export default function Analysis() {
   const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
 
-  const locked = user?.free_access_used && !user?.subscription_active
+  const locked = false // Legacy research page; paid access is enforced by the pay-per-round prediction API.
 
   const run = async () => {
     setLoading(true); setError(null); setResult(null); setSelected(null)
@@ -64,7 +63,7 @@ export default function Analysis() {
       <h1 className="page-title">New Analysis</h1>
       {locked && (
         <div className="alert alert-danger">
-          Free access used. <Link to="/account">Subscribe for ₦10,000 / 24 hours</Link> to continue research.
+          Free analysis used. Each additional prediction round costs ₦100. Visit Account to purchase one prediction credit.
         </div>
       )}
       <div className="alert alert-warning">

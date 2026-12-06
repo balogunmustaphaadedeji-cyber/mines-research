@@ -1,121 +1,165 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api from '../services/api'
 import MinesBoard from '../components/MinesBoard'
 
 export default function Predict() {
-  const { user, refresh, health } = useAuth()
-  const [cfg, setCfg] = useState(null)
+  const { user, health, refreshMe } = useAuth()
+  const [config, setConfig] = useState(null)
   const [mines, setMines] = useState(['', '', ''])
   const [clientSeed, setClientSeed] = useState('')
   const [serverSeed, setServerSeed] = useState('')
-  const [serverHash, setServerHash] = useState('')
-  const [seedStatus, setSeedStatus] = useState('unknown')
-  const [nonce, setNonce] = useState('')
-  const [running, setRunning] = useState(false)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [paying, setPaying] = useState(false)
 
-  useEffect(() => { api.predictConfig().then(setCfg).catch(() => {}) }, [])
+  const price = health?.price_per_round_naira ?? 100
+  const canPredict = (user?.free_predictions_remaining > 0) || (user?.unused_payment_credits > 0)
 
-  const freeLeft = user?.free_predictions_remaining ?? 0
-  const credits = user?.unused_payment_credits ?? 0
-  const canPredict = freeLeft > 0 || credits > 0
-  const price = health?.price_per_round_naira ?? cfg?.price_per_round_naira ?? 100
-  const locked = !canPredict
-
-  const setMine = (i, v) => { const n = [...mines]; n[i] = v; setMines(n) }
+  useEffect(() => {
+    api.predictConfig().then(setConfig).catch(() => {})
+  }, [])
 
   const run = async () => {
-    setError(''); setResult(null)
+    setError('')
+    setResult(null)
     const prev = mines.map((m) => parseInt(m, 10))
-    if (prev.some((n) => !n || n < 1 || n > 25) || new Set(prev).size !== 3) {
-      setError('Enter 3 unique mine positions between 1 and 25.'); return
+    if (prev.some((n) => isNaN(n) || n < 1 || n > 25) || new Set(prev).size !== 3) {
+      setError('Enter 3 unique mine positions (1–25).')
+      return
     }
-    if (!clientSeed.trim()) { setError('Client seed is required.'); return }
-    if (seedStatus === 'revealed' && !serverSeed.trim()) { setError('Revealed status requires server seed.'); return }
-    if (locked) { setError(`No free predictions or credits. Pay ₦${price} for one round.`); return }
-
-    setRunning(true)
+    if (!clientSeed.trim()) {
+      setError('Client seed is required.')
+      return
+    }
+    setLoading(true)
     try {
-      const data = await api.predictRun({
+      const res = await api.predictRun({
         previous_mines: prev,
         client_seed: clientSeed.trim(),
-        server_seed: serverSeed.trim() || null,
-        server_seed_hash: serverHash.trim() || null,
-        seed_status: seedStatus,
-        nonce: nonce || null,
+        server_seed: serverSeed.trim() || undefined,
+        seed_status: serverSeed.trim() ? 'provided' : 'unknown',
       })
-      setResult(data)
-      await refresh()
-    } catch (e) { setError(e.message) }
-    finally { setRunning(false) }
+      setResult(res)
+      await refreshMe()
+    } catch (e) {
+      if (e.status === 402) {
+        setError(e.data?.detail?.message || e.message || 'Payment required')
+      } else {
+        setError(e.message || 'Prediction failed')
+      }
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const candidates = new Set(result?.candidates || result?.predicted_positions || [])
+  const handlePay = async () => {
+    setPaying(true)
+    try {
+      const res = await api.initPayment({
+        callback_url: window.location.origin + '/predict',
+        method: 'paystack',
+      })
+      if (res.authorization_url) window.location.href = res.authorization_url
+    } catch (e) {
+      setError(e.message || 'Payment failed')
+    } finally {
+      setPaying(false)
+    }
+  }
 
   return (
     <div>
-      <h1 className="page-title">Prediction</h1>
-      <div className="alert alert-warning">
-        3 mines · 4 candidates · 12,650 combinations. Experimental — <strong>not guaranteed</strong>.
+      <div className="page-header">
+        <h1>Prediction</h1>
+        <p className="subtitle">Experimental research suggestions — not guaranteed safe tiles.</p>
       </div>
-      {locked && (
-        <div className="alert alert-danger">
-          No free predictions or payment credits. <Link to="/account">Pay ₦{Number(price).toLocaleString()} for one prediction</Link>.
+
+      {!canPredict && (
+        <div className="alert alert-warning">
+          No free predictions or credits left. Pay ₦{Number(price).toLocaleString()} for one prediction.
+          <div className="mt-1">
+            <button className="btn btn-primary" onClick={handlePay} disabled={paying}>
+              {paying ? 'Starting…' : `Pay ₦${Number(price).toLocaleString()}`}
+            </button>
+          </div>
         </div>
       )}
-      {!locked && freeLeft > 0 && <div className="alert alert-info">{freeLeft} free prediction(s) remaining.</div>}
-      {!locked && freeLeft <= 0 && credits > 0 && <div className="alert alert-info">{credits} payment credit(s) available — one will be used.</div>}
 
       <div className="card">
-        <h2>A. Previous mines (3)</h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[0, 1, 2].map((i) => (
-            <input key={i} type="number" min={1} max={25} placeholder={`Mine ${i + 1}`} value={mines[i]}
-              onChange={(e) => setMine(i, e.target.value)} disabled={locked || running}
-              style={{ width: 90, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.5rem' }} />
-          ))}
-        </div>
-      </div>
-      <div className="card">
-        <h2>B. Client seed</h2>
-        <input className="mono" style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.6rem' }}
-          value={clientSeed} onChange={(e) => setClientSeed(e.target.value)} disabled={locked || running} />
-      </div>
-      <div className="card">
-        <h2>C. Server seed status</h2>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
-          {['unknown', 'hidden', 'revealed'].map((s) => (
-            <label key={s}><input type="radio" name="ss" checked={seedStatus === s} onChange={() => setSeedStatus(s)} disabled={locked || running} /> {s}</label>
-          ))}
-        </div>
-        {seedStatus === 'revealed' && (
-          <input className="mono" style={{ width: '100%', marginBottom: 8, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.6rem' }}
-            value={serverSeed} onChange={(e) => setServerSeed(e.target.value)} disabled={locked || running} placeholder="Server seed" />
-        )}
-        <input className="mono" style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.6rem' }}
-          value={serverHash} onChange={(e) => setServerHash(e.target.value)} disabled={locked || running} placeholder="Server seed hash (optional)" />
-        <input style={{ width: '100%', marginTop: 8, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.6rem' }}
-          value={nonce} onChange={(e) => setNonce(e.target.value)} disabled={locked || running} placeholder="Nonce (optional)" />
-      </div>
-      {error && <div className="alert alert-danger">{error}</div>}
-      <button className="btn btn-primary" onClick={run} disabled={locked || running} style={{ marginBottom: 16 }}>
-        {running ? 'Running…' : 'Generate prediction'}
-      </button>
-      {result && (
-        <div className="card">
-          <h2>Suggested tiles</h2>
-          <p style={{ fontSize: 13, opacity: 0.8 }}>
-            {result.round_id} · {result.algorithm_version} · {result.is_free ? 'Free' : `Paid ₦${result.amount_paid_naira}`}
-          </p>
-          <div style={{ fontSize: 24, fontWeight: 700, margin: '12px 0' }}>
-            {(result.candidates || result.predicted_positions || []).join(' · ')}
+        <h2>Input</h2>
+        <div className="form-group">
+          <label>Previous mine positions (3 unique, 1–25)</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {[0, 1, 2].map((i) => (
+              <input
+                key={i}
+                className="form-control"
+                type="number"
+                min={1}
+                max={25}
+                value={mines[i]}
+                onChange={(e) => {
+                  const next = [...mines]
+                  next[i] = e.target.value
+                  setMines(next)
+                }}
+                placeholder={`Mine ${i + 1}`}
+              />
+            ))}
           </div>
-          <MinesBoard highlighted={[...candidates]} />
-          <p style={{ fontSize: 12, marginTop: 12, opacity: 0.75 }}>{result.disclaimer}</p>
-          <Link to="/rounds" className="btn" style={{ marginTop: 8 }}>My Rounds — submit review</Link>
+        </div>
+        <div className="form-group">
+          <label>Client seed</label>
+          <input className="form-control" value={clientSeed} onChange={(e) => setClientSeed(e.target.value)} placeholder="Required" />
+        </div>
+        <div className="form-group">
+          <label>Server seed (optional)</label>
+          <input className="form-control" value={serverSeed} onChange={(e) => setServerSeed(e.target.value)} placeholder="Optional" />
+        </div>
+        {error && <div className="alert alert-danger">{error}</div>}
+        <button className="btn btn-primary btn-lg" onClick={run} disabled={loading || !canPredict}>
+          {loading ? 'Running…' : 'Generate Prediction'}
+        </button>
+      </div>
+
+      {loading && (
+        <div className="loading-center">
+          <div className="spinner" />
+          <div>Analysing combinations…</div>
+        </div>
+      )}
+
+      {result && (
+        <div className="card mt-2">
+          <h2>Suggested safe positions</h2>
+          <p className="muted">Algorithm: {result.algorithm_version} · {result.is_free ? 'Free' : 'Paid'}</p>
+          <div style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--green-dark)', margin: '12px 0' }}>
+            {(result.predicted_positions || []).join(' · ')}
+          </div>
+          <MinesBoard
+            safe={result.predicted_positions || []}
+            previous={mines.map((m) => parseInt(m, 10)).filter((n) => !isNaN(n))}
+          />
+          <div className="alert alert-info mt-2">
+            {result.disclaimer || config?.disclaimer ||
+              'These are experimental research suggestions only. Not guaranteed safe tiles. Play independently with your own funds.'}
+          </div>
+          <p className="muted">Round ID: {result.round_id}</p>
+        </div>
+      )}
+
+      {config && (
+        <div className="card mt-2">
+          <h3>Engine info</h3>
+          <p className="muted">
+            Grid 5×5 · {config.mine_count} mines · {config.candidate_count} candidates ·
+            {config.combinations?.toLocaleString()} combinations · Random 4/4 baseline ≈{' '}
+            {typeof config.random_baseline_4of4 === 'number'
+              ? (config.random_baseline_4of4 * 100).toFixed(2) + '%'
+              : '—'}
+          </p>
         </div>
       )}
     </div>

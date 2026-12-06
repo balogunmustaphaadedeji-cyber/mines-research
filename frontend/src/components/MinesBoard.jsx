@@ -1,23 +1,19 @@
-export default function MinesBoard({ highlighted = [], minePositions = [], title }) {
-  const marks = new Set([...(highlighted || []), ...(minePositions || [])])
+export default function MinesBoard({ safe = [], previous = [], mines = [] }) {
+  // Board uses 1–25 positions (engine convention)
+  const cells = Array.from({ length: 25 }, (_, i) => i + 1)
   return (
-    <div className="board-wrap">
-      {title && <div className="text-muted" style={{ fontSize: '0.8rem' }}>{title}</div>}
-      <div className="board-grid">
-        {Array.from({ length: 25 }, (_, i) => {
-          const pos = i + 1
-          const isMark = marks.has(pos)
-          return (
-            <div key={pos} className={isMark ? 'tile mine' : 'tile unknown'} title={`Pos ${pos}`}>
-              {isMark ? '★' : pos}
-            </div>
-          )
-        })}
-      </div>
-      <div className="legend">
-        <span><span className="dot dot-mine" /> Suggested safe candidate (EXPERIMENTAL)</span>
-        <span><span className="dot dot-unknown" /> Other</span>
-      </div>
+    <div className="mines-board">
+      {cells.map((i) => {
+        let cls = 'mine-cell'
+        if (safe.includes(i)) cls += ' safe'
+        else if (mines.includes(i)) cls += ' mine'
+        else if (previous.includes(i)) cls += ' prev'
+        return (
+          <div key={i} className={cls} title={`Tile ${i}`}>
+            {i}
+          </div>
+        )
+      })}
     </div>
   )
 }

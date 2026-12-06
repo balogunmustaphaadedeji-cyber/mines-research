@@ -14,17 +14,17 @@ services:
         value: "3.12.0"
       - key: DEBUG
         value: "false"
+      - key: DATA_DIR
+        value: "/data"
+      - key: DATABASE_URL
+        value: "sqlite+aiosqlite:////data/mines_research.db"
       - key: PAYMENTS_ENABLED
         value: "false"
       - key: PAYSTACK_MODE
         value: "test"
       - key: JWT_SECRET
         generateValue: true
-      - key: ADMIN_EMAIL
-        sync: false
-      # REQUIRED for production: Supabase Postgres connection string
-      # Example: postgresql://postgres.[ref]:[password]@aws-0-….pooler.supabase.com:6543/postgres
-      - key: DATABASE_URL
+      - key: ADMIN_CODE
         sync: false
       - key: PAYSTACK_SECRET_KEY
         sync: false
@@ -32,10 +32,13 @@ services:
         sync: false
       - key: PAYSTACK_WEBHOOK_SECRET
         sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: PAYSTACK_CALLBACK_URL
+        sync: false
       - key: CORS_ORIGINS
         sync: false
-    # Disk only needed if you intentionally use SQLite fallback locally on Render (not recommended)
-    # disk:
-    #   name: mines-research-data
-    #   mountPath: /data
-    #   sizeGB: 1
+    disk:
+      name: mines-research-data
+      mountPath: /data
+      sizeGB: 1

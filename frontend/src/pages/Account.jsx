@@ -3,115 +3,89 @@ import { useAuth } from '../context/AuthContext'
 import api from '../services/api'
 
 export default function Account() {
-  const { user, refresh, health } = useAuth()
-  const [cfg, setCfg] = useState(null)
-  const [history, setHistory] = useState([])
-  const [loading, setLoading] = useState(false)
+  const { user, health, refreshMe } = useAuth()
+  const [payments, setPayments] = useState([])
+  const [paying, setPaying] = useState(false)
   const [msg, setMsg] = useState('')
-  const [err, setErr] = useState('')
-  const [method, setMethod] = useState('paystack')
-  const [bankRef, setBankRef] = useState('')
-  const [pendingRef, setPendingRef] = useState('')
+
+  const price = health?.price_per_round_naira ?? 100
 
   useEffect(() => {
-    api.paymentsConfig().then(setCfg).catch(() => {})
-    api.paymentHistory().then((d) => setHistory(d.payments || [])).catch(() => {})
+    api.paymentHistory().then((r) => setPayments(r.payments || [])).catch(() => {})
   }, [])
 
-  const price = cfg?.price_per_round_naira ?? health?.price_per_round_naira ?? 100
-
-  const startPay = async () => {
-    setErr(''); setMsg(''); setLoading(true)
+  const handlePay = async () => {
+    setPaying(true)
+    setMsg('')
     try {
-      const data = await api.initPayment({ callback_url: window.location.origin + '/account', method })
-      if (method === 'paystack' && data.authorization_url) {
-        window.location.href = data.authorization_url
-        return
-      }
-      if (method === 'bank_transfer') {
-        setPendingRef(data.reference)
-        setMsg(data.instructions || 'Complete bank transfer and submit reference below.')
-      }
-    } catch (e) { setErr(e.message) }
-    finally { setLoading(false) }
+      const res = await api.initPayment({
+        callback_url: window.location.origin + '/account',
+        method: 'paystack',
+      })
+      if (res.authorization_url) window.location.href = res.authorization_url
+    } catch (e) {
+      setMsg(e.message || 'Payment failed')
+    } finally {
+      setPaying(false)
+    }
   }
-
-  const verify = async (reference) => {
-    setErr(''); setMsg(''); setLoading(true)
-    try {
-      const data = await api.verifyPayment(reference)
-      setMsg(data.message || (data.status === 'success' ? 'Payment confirmed. You have one prediction credit.' : JSON.stringify(data)))
-      await refresh()
-      setHistory((await api.paymentHistory()).payments || [])
-    } catch (e) { setErr(e.message) }
-    finally { setLoading(false) }
-  }
-
-  const submitBank = async () => {
-    if (!pendingRef || !bankRef.trim()) { setErr('Reference required.'); return }
-    setLoading(true); setErr('')
-    try {
-      await api.bankSubmit({ reference: pendingRef, bank_reference: bankRef.trim() })
-      setMsg('Submitted for admin confirmation. One credit unlocks after approval.')
-      setPendingRef(''); setBankRef('')
-      setHistory((await api.paymentHistory()).payments || [])
-    } catch (e) { setErr(e.message) }
-    finally { setLoading(false) }
-  }
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const ref = params.get('reference') || params.get('trxref')
-    if (ref) { verify(ref); window.history.replaceState({}, '', '/account') }
-  }, [])
 
   return (
     <div>
-      <h1 className="page-title">Account</h1>
-      <div className="card">
-        <h2>Access</h2>
-        <p>Email: <strong>{user?.email}</strong></p>
-        <p>Free predictions remaining: <strong>{user?.free_predictions_remaining ?? 0}</strong></p>
-        <p>Unused payment credits: <strong>{user?.unused_payment_credits ?? 0}</strong></p>
-        <p>Price per prediction: <strong>₦{Number(price).toLocaleString()}</strong></p>
-        <p style={{ fontSize: 13, opacity: 0.8 }}>Each successful payment unlocks exactly one prediction. Pay again for each additional round.</p>
+      <div className="page-header">
+        <h1>Account</h1>
+        <p className="subtitle">Guest session details</p>
       </div>
+
+      <div className="alert alert-info">
+        {user?.session_notice ||
+          'This is an anonymous guest session. Clearing browser data or switching devices may permanently lose access to this session and its history.'}
+      </div>
+
+      {msg && <div className="alert alert-danger">{msg}</div>}
+
       <div className="card">
-        <h2>Pay for one prediction</h2>
-        {cfg && !cfg.payments_enabled && <div className="alert alert-warning">Payments disabled by admin.</div>}
-        <div style={{ margin: '12px 0' }}>
-          {(cfg?.methods || [{ code: 'paystack', name: 'Paystack' }, { code: 'bank_transfer', name: 'Bank transfer' }]).map((m) => (
-            <label key={m.code} style={{ display: 'block', marginBottom: 6 }}>
-              <input type="radio" name="pm" checked={method === m.code} onChange={() => setMethod(m.code)} /> {m.name}
-            </label>
-          ))}
-        </div>
-        <button className="btn btn-primary" onClick={startPay} disabled={loading || (cfg && !cfg.payments_enabled)}>
-          {loading ? 'Please wait…' : `Pay ₦${Number(price).toLocaleString()} for 1 prediction`}
+        <h2>Session</h2>
+        <p><strong>Name:</strong> {user?.display_name}</p>
+        <p><strong>Free remaining:</strong> {user?.free_predictions_remaining ?? 0}</p>
+        <p><strong>Unused credits:</strong> {user?.unused_payment_credits ?? 0}</p>
+        <p><strong>Price:</strong> ₦{Number(price).toLocaleString()} per prediction</p>
+        <p className="muted">Created: {user?.created_at ? new Date(user.created_at).toLocaleString() : '—'}</p>
+        <button className="btn btn-primary mt-1" onClick={handlePay} disabled={paying}>
+          {paying ? 'Starting…' : `Pay ₦${Number(price).toLocaleString()} for 1 prediction`}
         </button>
-        {msg && <div className="alert alert-info" style={{ marginTop: 12 }}>{msg}</div>}
-        {err && <div className="alert alert-danger" style={{ marginTop: 12 }}>{err}</div>}
-        {pendingRef && method === 'bank_transfer' && (
-          <div style={{ marginTop: 16 }}>
-            <p>Reference: <code>{pendingRef}</code></p>
-            <input placeholder="Bank transaction reference" value={bankRef} onChange={(e) => setBankRef(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
-            <button className="btn" onClick={submitBank} disabled={loading}>Submit for confirmation</button>
+      </div>
+
+      <div className="card mt-2">
+        <h2>Payment history</h2>
+        {payments.length === 0 ? (
+          <p className="muted">No payments yet.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Reference</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Used</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{p.reference?.slice(0, 16)}…</td>
+                    <td>₦{p.amount_naira}</td>
+                    <td><span className={`badge ${p.status === 'success' ? 'badge-success' : 'badge-warn'}`}>{p.status}</span></td>
+                    <td>{p.consumed ? 'Yes' : 'No'}</td>
+                    <td>{p.created_at ? new Date(p.created_at).toLocaleString() : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
-      <div className="card">
-        <h2>Payment history</h2>
-        {history.length === 0 && <p style={{ opacity: 0.7 }}>No payments yet.</p>}
-        <ul style={{ listStyle: 'none', padding: 0 }}>
-          {history.map((p) => (
-            <li key={p.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
-              <code>{p.reference}</code> · ₦{p.amount_naira} · {p.method} · <strong>{p.status}</strong>
-              {p.status === 'pending' && p.method === 'paystack' && (
-                <button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => verify(p.reference)}>Verify</button>
-              )}
-            </li>
-          ))}
-        </ul>
       </div>
     </div>
   )

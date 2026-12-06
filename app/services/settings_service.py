@@ -18,12 +18,6 @@ DEFAULTS: Dict[str, Any] = {
     "maintenance_mode": False,
     "announcement": "",
     "active_algorithm_version": "exhaustive-v1",
-    "bank_transfer_instructions": (
-        "Transfer the exact amount to the account below and submit your transaction reference.\n"
-        "Bank: [Configure in Admin Settings]\n"
-        "Account Name: [Configure]\n"
-        "Account Number: [Configure]"
-    ),
 }
 
 
@@ -94,17 +88,13 @@ async def ensure_default_payment_methods(db: AsyncSession):
     existing = (await db.execute(select(PaymentMethod))).scalars().all()
     if existing:
         return
-    for m in [
-        PaymentMethod(code="paystack", name="Paystack (Card / Transfer / USSD)", enabled=True, sort_order=1),
-        PaymentMethod(
-            code="bank_transfer",
-            name="Direct Bank Transfer",
-            enabled=True,
-            instructions=DEFAULTS["bank_transfer_instructions"],
-            sort_order=2,
-        ),
-    ]:
-        db.add(m)
+    db.add(PaymentMethod(
+        code="paystack",
+        name="Paystack (Card / Bank Transfer / USSD)",
+        enabled=True,
+        sort_order=1,
+        instructions="Pay via Paystack Checkout. Bank transfer instructions are provided by Paystack when available.",
+    ))
     await db.flush()
 
 
@@ -114,7 +104,7 @@ async def ensure_default_algorithm(db: AsyncSession):
         return
     db.add(AlgorithmVersion(
         version="exhaustive-v1",
-        description="Exhaustive ranking of 12,650 combinations for 3-mine / 4-candidate configuration.",
+        description="Exhaustive ranking of combinations for 3-mine / 4-candidate configuration.",
         is_active=True,
         is_disabled=False,
         math_notes="Experimental. Not a verified winning system.",

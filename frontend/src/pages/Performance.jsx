@@ -3,51 +3,72 @@ import api from '../services/api'
 
 export default function Performance() {
   const [data, setData] = useState(null)
-  const [err, setErr] = useState('')
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     api.publicPerformance()
       .then(setData)
-      .catch((e) => setErr(e.message))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false))
   }, [])
 
-  if (err) return <div className="alert alert-danger">{err}</div>
-  if (!data) return <div>Loading performance…</div>
+  if (loading) return <div className="loading-center"><div className="spinner" /><div>Loading…</div></div>
+
+  const by = data?.by_outcome || {}
+  const total = data?.total_reviewed || 0
+  const baseline = data?.random_baseline
 
   return (
     <div>
-      <h1 className="page-title">Performance</h1>
+      <div className="page-header">
+        <h1>Performance</h1>
+        <p className="subtitle">Community-submitted review outcomes</p>
+      </div>
+
       <div className="alert alert-warning">
-        Metrics are computed only from user-submitted reviews. Sample sizes may be small.
-        Do not treat these as proof of a verified winning algorithm.
+        All figures below are user-submitted and <strong>unverified</strong>. They are not official accuracy metrics and must not be treated as a success rate guarantee.
       </div>
 
-      <div className="card">
-        <h2>Sample</h2>
-        <p>Total reviews: <strong>{data.sample_size}</strong></p>
-        <p>Scored (0–4 safe): <strong>{data.scored_sample_size}</strong></p>
-        {data.overall_safe_tile_rate != null && (
-          <p>Overall safe-tile rate: <strong>{(data.overall_safe_tile_rate * 100).toFixed(1)}%</strong></p>
-        )}
-        <p style={{ fontSize: 13, opacity: 0.75 }}>
-          Random baseline (approx. probability of 4/4 by pure chance):{' '}
-          <strong>{(data.random_baseline_4of4 * 100).toFixed(4)}%</strong>
-        </p>
-      </div>
-
-      <div className="card">
-        <h2>Outcome distribution</h2>
-        <div className="stats-row">
-          {Object.entries(data.outcome_counts || {}).map(([k, v]) => (
-            <div key={k} className="stat-chip">
-              <span className="stat-val">{v}</span>
-              <span className="stat-lbl">{k}</span>
-            </div>
-          ))}
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="label">Total reviewed</div>
+          <div className="value">{total}</div>
         </div>
+        {['4/4', '3/4', '2/4', '1/4', '0/4'].map((k) => (
+          <div className="stat-card" key={k}>
+            <div className="label">{k} safe</div>
+            <div className="value">{by[k] ?? 0}</div>
+          </div>
+        ))}
       </div>
 
-      <p style={{ fontSize: 12, opacity: 0.7, marginTop: 16 }}>{data.disclaimer}</p>
+      <div className="card mt-2">
+        <h2>Random baseline comparison</h2>
+        <p className="muted">
+          Probability of randomly selecting 4 safe tiles on a 5×5 board with 3 mines.
+        </p>
+        {baseline && typeof baseline === 'object' ? (
+          <p>
+            Approx. P(all 4 safe) ≈{' '}
+            <strong>
+              {typeof baseline.prob_all_four_safe_random === 'number'
+                ? (baseline.prob_all_four_safe_random * 100).toFixed(2) + '%'
+                : JSON.stringify(baseline)}
+            </strong>
+          </p>
+        ) : (
+          <p className="muted">Baseline data unavailable.</p>
+        )}
+      </div>
+
+      <div className="card mt-2">
+        <h2>Notes</h2>
+        <ul className="muted" style={{ paddingLeft: 18 }}>
+          <li>Reviews are optional and self-reported.</li>
+          <li>Abandoned / unknown outcomes are tracked separately.</li>
+          <li>No fabricated percentages are shown.</li>
+        </ul>
+      </div>
     </div>
   )
 }

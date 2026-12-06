@@ -4,61 +4,134 @@ import { useAuth } from '../context/AuthContext'
 import api from '../services/api'
 
 export default function Dashboard() {
-  const { user, health, refresh } = useAuth()
-  const [cfg, setCfg] = useState(null)
+  const { user, health, refreshMe } = useAuth()
   const [perf, setPerf] = useState(null)
+  const [recent, setRecent] = useState([])
+  const [paying, setPaying] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const price = health?.price_per_round_naira ?? user?.price_per_round_naira ?? 100
+
   useEffect(() => {
-    api.predictConfig().then(setCfg).catch(() => {})
     api.publicPerformance().then(setPerf).catch(() => {})
-    refresh()
-  }, [refresh])
-  const price = health?.price_per_round_naira ?? cfg?.price_per_round_naira ?? 100
-  const freeLeft = user?.free_predictions_remaining ?? 0
-  const credits = user?.unused_payment_credits ?? 0
+    api.myRounds().then((r) => setRecent((r.rounds || []).slice(0, 5))).catch(() => {})
+    // Handle Paystack return
+    const params = new URLSearchParams(window.location.search)
+    const ref = params.get('reference') || params.get('trxref')
+    if (ref) {
+      api.verifyPayment(ref).then(async () => {
+        setMsg('Payment verified. You have 1 prediction credit.')
+        await refreshMe()
+        window.history.replaceState({}, '', '/')
+      }).catch(() => setMsg('Payment verification pending. Credits appear after Paystack confirms.'))
+    }
+  }, [refreshMe])
+
+  const handlePay = async () => {
+    setPaying(true)
+    setMsg('')
+    try {
+      const callback = window.location.origin + '/'
+      const res = await api.initPayment({ callback_url: callback, method: 'paystack' })
+      if (res.authorization_url) {
+        window.location.href = res.authorization_url
+      } else {
+        setMsg('Could not start payment. Try again.')
+      }
+    } catch (e) {
+      setMsg(e.message || 'Payment failed')
+    } finally {
+      setPaying(false)
+    }
+  }
 
   return (
     <div>
-      <h1 className="page-title">Dashboard</h1>
-      <div className="alert alert-warning">
-        Research-based prediction suggestions only. <strong>Not guaranteed</strong>. You may win or lose.
-        The platform does not control outcomes and never holds your stakes.
+      <div className="page-header">
+        <h1>Welcome</h1>
+        <p className="subtitle">
+          Anonymous guest session · {user?.display_name || 'Guest'}
+        </p>
       </div>
-      <div className="grid-2">
-        <div className="card">
-          <h2>Your access</h2>
-          <p>Free predictions left: <strong>{freeLeft}</strong></p>
-          <p>Unused payment credits: <strong>{credits}</strong></p>
-          <p>Price per prediction: <strong>₦{Number(price).toLocaleString()}</strong></p>
-          <div style={{ marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Link to="/predict" className="btn btn-primary">Get prediction</Link>
-            <Link to="/account" className="btn">Pay ₦{Number(price).toLocaleString()}</Link>
+
+      {msg && <div className="alert alert-success">{msg}</div>}
+
+      <div className="alert alert-info">
+        Clearing browser data or switching devices may permanently lose access to this session and its history.
+        History is retained for {health?.history_retention_hours ?? 48} hours.
+      </div>
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="label">Free remaining</div>
+          <div className="value green">{user?.free_predictions_remaining ?? 0}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Unused credits</div>
+          <div className="value">{user?.unused_payment_credits ?? 0}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Price per prediction</div>
+          <div className="value">₦{Number(price).toLocaleString()}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Reviewed (community)</div>
+          <div className="value">{perf?.total_reviewed ?? '—'}</div>
+        </div>
+      </div>
+
+      <div className="actions-row">
+        <Link to="/predict" className="btn btn-primary btn-lg">Get Prediction</Link>
+        <button className="btn btn-outline btn-lg" onClick={handlePay} disabled={paying}>
+          {paying ? 'Starting…' : `Pay ₦${Number(price).toLocaleString()}`}
+        </button>
+      </div>
+
+      <div className="card mt-2">
+        <h2>Recent activity</h2>
+        {recent.length === 0 ? (
+          <p className="muted">No predictions yet. Start with your free prediction.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Round</th>
+                  <th>Time</th>
+                  <th>Positions</th>
+                  <th>Review</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recent.map((r) => (
+                  <tr key={r.round_id}>
+                    <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.round_id.slice(0, 8)}…</td>
+                    <td>{r.created_at ? new Date(r.created_at).toLocaleString() : '—'}</td>
+                    <td>{(r.predicted_positions || []).join(', ')}</td>
+                    <td>{r.has_review ? <span className="badge badge-success">Done</span> : <span className="badge badge-warn">Pending</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
-        <div className="card">
-          <h2>How it works</h2>
-          <ol style={{ paddingLeft: 18, lineHeight: 1.7, fontSize: 14 }}>
-            <li>One free prediction if eligible.</li>
-            <li>Each extra prediction costs ₦{Number(price).toLocaleString()}.</li>
-            <li>Paystack confirms payment on the server.</li>
-            <li>One payment = one prediction credit.</li>
-            <li>Play independently; optionally submit a review.</li>
-          </ol>
+        )}
+        <div className="mt-1">
+          <Link to="/rounds">View all rounds →</Link>
         </div>
       </div>
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2>History retention</h2>
-        <p>Prediction details are kept for <strong>{cfg?.history_retention_hours ?? 48} hours</strong>, then deleted. Payments are preserved.</p>
-      </div>
+
       {perf && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <h2>Community review sample</h2>
-          <p style={{ fontSize: 13, opacity: 0.8 }}>User-submitted only. Sample: {perf.sample_size}</p>
-          <div className="stats-row">
-            {Object.entries(perf.outcome_counts || {}).map(([k, v]) => (
-              <div key={k} className="stat-chip"><span className="stat-val">{v}</span><span className="stat-lbl">{k}</span></div>
+        <div className="card mt-2">
+          <h2>Community research summary</h2>
+          <p className="muted mb-2">User-submitted outcomes — unverified. Not official accuracy.</p>
+          <div className="stat-grid">
+            {['4/4', '3/4', '2/4', '1/4', '0/4'].map((k) => (
+              <div className="stat-card" key={k}>
+                <div className="label">{k} safe</div>
+                <div className="value">{perf.by_outcome?.[k] ?? 0}</div>
+              </div>
             ))}
           </div>
-          <Link to="/performance" className="btn btn-sm" style={{ marginTop: 8 }}>Performance</Link>
         </div>
       )}
     </div>
