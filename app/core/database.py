@@ -22,14 +22,26 @@ if db_url.startswith("postgres://"):
 elif db_url.startswith("postgresql://") and "+asyncpg" not in db_url:
     db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
 
-engine = create_async_engine(
-    db_url,
-    echo=settings.DEBUG,
-    future=True,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=10,
-)
+# SQLite uses NullPool with aiosqlite in this deployment, so SQLAlchemy's
+# pool_size/max_overflow options are not valid for that dialect. PostgreSQL
+# uses a bounded connection pool. Keep the options dialect-specific.
+engine_options = {
+    "echo": settings.DEBUG,
+    "future": True,
+}
+
+if db_url.startswith("sqlite"):
+    # Do not pass pool_size/max_overflow to SQLite's NullPool.
+    # SQLite is suitable for local development, not multi-instance production.
+    pass
+else:
+    engine_options.update({
+        "pool_pre_ping": True,
+        "pool_size": 5,
+        "max_overflow": 10,
+    })
+
+engine = create_async_engine(db_url, **engine_options)
 
 AsyncSessionLocal = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False, autoflush=False

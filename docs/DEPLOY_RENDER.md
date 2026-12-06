@@ -1,28 +1,52 @@
-# Render Blueprint deployment
+# Deploy on Render
 
-This repository is deployed using the root `render.yaml` Blueprint.
+## 1. Supabase
 
-## Required environment variables
+1. Create project at supabase.com.
+2. Run `supabase/migrations/001_initial_schema.sql` in the SQL editor.
+3. Copy the **URI** connection string (pooler recommended):
+   `postgresql://postgres.[ref]:[password]@aws-0-….pooler.supabase.com:6543/postgres`
+4. Optionally enable `pg_cron` and schedule:
+   `SELECT cron.schedule('cleanup-expired-preds', '15 * * * *', $$SELECT * FROM cleanup_expired_predictions()$$);`
 
-- `DATABASE_URL` — Supabase PostgreSQL connection string (required).
-- `JWT_SECRET` — long random signing secret.
-- `ADMIN_EMAIL` — owner/admin email for first registration.
-- `PAYSTACK_SECRET_KEY` — Paystack secret key.
-- `PAYSTACK_PUBLIC_KEY` — matching public key.
-- `PAYSTACK_MODE` — `test` first, then `live`.
-- `PAYMENTS_ENABLED` — bootstrap default; runtime payments must also be enabled in Admin settings.
-- `CORS_ORIGINS` — exact deployed origin.
+## 2. Render Web Service
 
-`DATABASE_URL` is intentionally `sync: false` in the Blueprint. Supply it in Render's environment settings; never commit it.
+- **Runtime**: Python 3
+- **Build command**: `./build.sh`
+- **Start command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health check path**: `/api/health`
 
-## Supabase
+### Environment
 
-Run the initial schema SQL for a new database. If the old v2.1.2 schema has already been applied, run migration `002_correct_pay_per_round_price.sql` to correct the ₦100/100-kobo seed error without overwriting a price already changed by an admin.
+```
+JWT_SECRET=<long random>
+ADMIN_EMAIL=your@email.com
+DATABASE_URL=postgresql://...
+PAYSTACK_SECRET_KEY=sk_test_...
+PAYSTACK_PUBLIC_KEY=pk_test_...
+PAYSTACK_MODE=test
+PAYMENTS_ENABLED=false
+CORS_ORIGINS=https://your-app.onrender.com
+```
 
-## Paystack
+Set `PAYMENTS_ENABLED=true` (or enable in Admin Settings) only after webhook is configured.
 
-Set test keys first and configure `https://YOUR_DOMAIN/api/payments/webhook` for `charge.success`. Only enable payments after testing the full flow.
+## 3. Paystack webhook
 
-## History cleanup
+URL: `https://your-app.onrender.com/api/payments/webhook`  
+Events: `charge.success`
 
-Enable `pg_cron` in Supabase Database > Extensions and run `supabase/cleanup_cron.sql`. Verify the scheduled job in `cron.job`. Without this step, 48-hour expiry timestamps are recorded but deletion is not automatic.
+## 4. Scheduled cleanup (alternative to pg_cron)
+
+Use Render Cron Job or an external scheduler:
+
+```
+POST https://your-app.onrender.com/api/admin/cleanup-expired
+Authorization: Bearer <admin-jwt>
+```
+
+Or call the SQL function from Supabase.
+
+## 5. First admin
+
+Register once with the email set in `ADMIN_EMAIL`. That account is admin + primary owner.

@@ -45,18 +45,12 @@ async def _consume_access(db: AsyncSession, user: User, payment_reference: str |
     Free if available, else consume exactly one successful unconsumed payment.
     Marks payment consumed immediately to prevent double-use.
     """
-    # Serialize all access consumption for this account. On PostgreSQL the row
-    # lock prevents simultaneous requests from claiming multiple free predictions.
-    locked_user = (await db.execute(
-        select(User).where(User.id == user.id).with_for_update()
-    )).scalar_one()
-
     free_allowance = await ss.get_free_allowance(db)
-    used = locked_user.free_predictions_used or 0
+    used = user.free_predictions_used or 0
 
     if used < free_allowance:
-        locked_user.free_predictions_used = used + 1
-        locked_user.free_predictions_used_at = datetime.utcnow()
+        user.free_predictions_used = used + 1
+        user.free_predictions_used_at = datetime.utcnow()
         await db.flush()
         return {"is_free": True, "payment_id": None, "amount_kobo": 0, "payment": None}
 
@@ -68,7 +62,7 @@ async def _consume_access(db: AsyncSession, user: User, payment_reference: str |
                 Payment.user_id == user.id,
                 Payment.status == "success",
                 Payment.consumed_at.is_(None),
-            ).with_for_update()
+            )
         )).scalar_one_or_none()
     else:
         payment = (await db.execute(
@@ -76,7 +70,7 @@ async def _consume_access(db: AsyncSession, user: User, payment_reference: str |
                 Payment.user_id == user.id,
                 Payment.status == "success",
                 Payment.consumed_at.is_(None),
-            ).order_by(Payment.verified_at.asc().nullsfirst()).limit(1).with_for_update()
+            ).order_by(Payment.verified_at.asc().nullsfirst()).limit(1)
         )).scalar_one_or_none()
 
     if not payment:

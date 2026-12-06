@@ -1,11 +1,11 @@
 import os
 from functools import lru_cache
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     APP_NAME: str = "Mines Research v2.1"
-    APP_VERSION: str = "2.1.3"
+    APP_VERSION: str = "2.1.2-render-fix"
     DEBUG: bool = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
 
     DATA_DIR: str = os.getenv("DATA_DIR", "./data")
@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     SUPABASE_ANON_KEY: str = os.getenv("SUPABASE_ANON_KEY", "")
     SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
+    class Config:
+        env_file = ".env"
+        case_sensitive = True
 
 
 @lru_cache()

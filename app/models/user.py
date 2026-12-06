@@ -3,7 +3,6 @@ from typing import Optional
 from sqlalchemy import String, Integer, Text, DateTime, Boolean, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
-from app.services.access import entitlement_summary
 
 
 class User(Base):
@@ -27,9 +26,13 @@ class User(Base):
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     def to_public(self, free_allowance: int = 1, price_naira: int = 100, unused_credits: int = 0):
-        entitlement = entitlement_summary(
-            self.free_predictions_used or 0, free_allowance, unused_credits
-        )
+        free_remaining = max(0, free_allowance - (self.free_predictions_used or 0))
+        if free_remaining > 0:
+            plan = "free_available"
+        elif unused_credits > 0:
+            plan = "credit_available"
+        else:
+            plan = "needs_payment"
         return {
             "id": self.id,
             "email": self.email,
@@ -38,11 +41,11 @@ class User(Base):
             "is_primary_owner": self.is_primary_owner,
             "is_suspended": self.is_suspended,
             "free_predictions_used": self.free_predictions_used or 0,
-            "free_predictions_remaining": entitlement["free_predictions_remaining"],
-            "free_access_used": entitlement["free_access_used"],
-            "unused_payment_credits": entitlement["unused_payment_credits"],
+            "free_predictions_remaining": free_remaining,
+            "free_access_used": free_remaining <= 0,
+            "unused_payment_credits": unused_credits,
             "price_per_round_naira": price_naira,
-            "plan": entitlement["plan"],
+            "plan": plan,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 

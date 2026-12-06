@@ -14,12 +14,7 @@ export default function Account() {
   const [pendingRef, setPendingRef] = useState('')
 
   useEffect(() => {
-    api.paymentsConfig().then((data) => {
-      setCfg(data)
-      if (data.methods?.length && !data.methods.some((m) => m.code === method)) {
-        setMethod(data.methods[0].code)
-      }
-    }).catch(() => {})
+    api.paymentsConfig().then(setCfg).catch(() => {})
     api.paymentHistory().then((d) => setHistory(d.payments || [])).catch(() => {})
   }, [])
 
@@ -84,9 +79,6 @@ export default function Account() {
       <div className="card">
         <h2>Pay for one prediction</h2>
         {cfg && !cfg.payments_enabled && <div className="alert alert-warning">Payments disabled by admin.</div>}
-        {cfg && method === 'paystack' && cfg.payments_enabled && !cfg.payments_ready && (
-          <div className="alert alert-warning">Paystack is not configured yet. Add the Paystack keys on the server, or choose another enabled payment method.</div>
-        )}
         <div style={{ margin: '12px 0' }}>
           {(cfg?.methods || [{ code: 'paystack', name: 'Paystack' }, { code: 'bank_transfer', name: 'Bank transfer' }]).map((m) => (
             <label key={m.code} style={{ display: 'block', marginBottom: 6 }}>
@@ -94,7 +86,7 @@ export default function Account() {
             </label>
           ))}
         </div>
-        <button className="btn btn-primary" onClick={startPay} disabled={loading || (cfg && !cfg.payments_enabled) || (cfg && method === 'paystack' && !cfg.payments_ready)}>
+        <button className="btn btn-primary" onClick={startPay} disabled={loading || (cfg && !cfg.payments_enabled)}>
           {loading ? 'Please wait…' : `Pay ₦${Number(price).toLocaleString()} for 1 prediction`}
         </button>
         {msg && <div className="alert alert-info" style={{ marginTop: 12 }}>{msg}</div>}

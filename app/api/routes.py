@@ -183,19 +183,7 @@ async def payments_initialize(
     if all_s.get("maintenance_mode"):
         raise HTTPException(503, "System is under maintenance.")
 
-    method_row = (await db.execute(
-        select(PaymentMethod).where(
-            PaymentMethod.code == req.method,
-            PaymentMethod.enabled == True,
-        )
-    )).scalar_one_or_none()
-    if req.method not in ("paystack", "bank_transfer") or not method_row:
-        raise HTTPException(400, "Selected payment method is unavailable.")
-
     price = await ss.get_price_kobo(db)
-    if price <= 0:
-        raise HTTPException(503, "The configured price per round is invalid.")
-
     reference = ps.new_reference(user.id, "round")
 
     payment = Payment(
@@ -256,8 +244,6 @@ async def payments_verify(
     )).scalar_one_or_none()
     if not payment:
         raise HTTPException(404, "Payment not found")
-    if payment.method != "paystack":
-        raise HTTPException(400, "Only Paystack payments can be verified through Paystack.")
     if payment.status in ("success", "consumed") and payment.webhook_processed:
         free = await ss.get_free_allowance(db)
         price = await ss.get_price_kobo(db)
@@ -280,13 +266,7 @@ async def payments_verify(
 
 
 async def _mark_payment_success(db: AsyncSession, payment: Payment, paystack_data: dict):
-    """Validate and idempotently mark a single payment as successful."""
-    # Lock the row even when called by a webhook; concurrent verify/webhook
-    # deliveries must not race to change the same payment.
-    payment = (await db.execute(
-        select(Payment).where(Payment.id == payment.id).with_for_update()
-    )).scalar_one()
-
+    """Idempotent: mark payment success so it becomes one unused prediction credit. Does not consume."""
     if payment.status in ("success", "consumed") and payment.webhook_processed:
         user = (await db.execute(select(User).where(User.id == payment.user_id))).scalar_one_or_none()
         free = await ss.get_free_allowance(db)
@@ -305,42 +285,25 @@ async def _mark_payment_success(db: AsyncSession, payment: Payment, paystack_dat
             "user": user.to_public(free, int(price / 100), unused) if user else None,
         }
 
-    # Never let a Paystack event confirm a bank-transfer record, or vice versa.
-    if payment.method == "paystack":
-        try:
-            ps.validate_success_payload(
-                paystack_data,
-                expected_reference=payment.reference,
-                expected_amount_kobo=payment.amount_kobo,
-                expected_currency=payment.currency,
-                expected_user_id=payment.user_id,
-                expected_payment_id=payment.id,
-            )
-        except ValueError as exc:
-            payment.status = "failed"
-            payment.paystack_status = "validation_failed"
-            payment.webhook_processed = True
-            await db.flush()
-            raise HTTPException(400, str(exc))
-    elif payment.method == "bank_transfer":
-        if paystack_data.get("source") != "admin_bank_confirmation":
-            raise HTTPException(400, "Bank transfers require admin confirmation.")
-    else:
-        raise HTTPException(400, "Unsupported payment method.")
+    amount = paystack_data.get("amount")
+    if amount is not None and int(amount) != payment.amount_kobo:
+        payment.status = "failed"
+        await db.flush()
+        raise HTTPException(400, "Amount mismatch")
 
     status_ps = (paystack_data.get("status") or "").lower()
     if status_ps != "success":
         payment.status = "failed"
-        payment.paystack_status = status_ps or "unknown"
-        payment.webhook_processed = True
+        payment.paystack_status = status_ps
         await db.flush()
-        raise HTTPException(400, f"Payment not successful: {status_ps or 'unknown'}")
+        raise HTTPException(400, f"Payment not successful: {status_ps}")
 
     payment.status = "success"
     payment.paystack_status = status_ps
     payment.channel = paystack_data.get("channel")
     payment.verified_at = datetime.utcnow()
     payment.webhook_processed = True
+    # consumed_at remains None until /predict/run uses it
     await db.flush()
 
     user = (await db.execute(select(User).where(User.id == payment.user_id))).scalar_one_or_none()
@@ -369,10 +332,7 @@ async def payments_webhook(request: Request, db: AsyncSession = Depends(get_db))
     if not ps.verify_webhook_signature(body, signature):
         raise HTTPException(400, "Invalid signature")
 
-    try:
-        payload = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        raise HTTPException(400, "Invalid JSON payload")
+    payload = json.loads(body)
     event = payload.get("event")
     data = payload.get("data") or {}
     if event != "charge.success":
@@ -385,8 +345,6 @@ async def payments_webhook(request: Request, db: AsyncSession = Depends(get_db))
     payment = (await db.execute(select(Payment).where(Payment.reference == reference))).scalar_one_or_none()
     if not payment:
         return {"received": True, "error": "payment not found"}
-    if payment.method != "paystack":
-        return {"received": True, "ignored": "not a Paystack payment"}
     if payment.webhook_processed:
         return {"received": True, "already_processed": True}
 
@@ -408,9 +366,7 @@ async def bank_submit(
     )).scalar_one_or_none()
     if not payment:
         raise HTTPException(404, "Payment not found")
-    if payment.method != "bank_transfer":
-        raise HTTPException(400, "This payment was not created as a bank transfer.")
-    if payment.status != "pending":
+    if payment.status not in ("pending",):
         raise HTTPException(400, f"Payment already {payment.status}")
     payment.bank_reference = req.bank_reference
     payment.evidence_url = req.evidence_url
@@ -455,13 +411,13 @@ async def admin_confirm_payment(
         raise HTTPException(404, "Payment not found")
     if payment.method != "bank_transfer":
         raise HTTPException(400, "Only bank transfer payments can be confirmed manually")
-    if payment.status != "pending":
-        raise HTTPException(400, f"Only pending bank transfers can be confirmed (current: {payment.status}).")
     if not payment.bank_reference:
         raise HTTPException(400, "No bank reference submitted yet")
+    if payment.status in ("success", "consumed") and payment.webhook_processed:
+        return {"status": "already_success", "payment": payment.to_dict()}
 
     result = await _mark_payment_success(
-        db, payment, {"status": "success", "channel": "bank_transfer", "source": "admin_bank_confirmation"}
+        db, payment, {"status": "success", "amount": payment.amount_kobo, "channel": "bank_transfer"}
     )
     payment.confirmed_by = admin.id
     await ss.log_admin_action(db, admin.id, "confirm_payment", "payment", str(payment_id),
@@ -479,8 +435,6 @@ async def admin_reject_payment(
     payment = (await db.execute(select(Payment).where(Payment.id == payment_id))).scalar_one_or_none()
     if not payment:
         raise HTTPException(404, "Payment not found")
-    if payment.method != "bank_transfer" or payment.status != "pending":
-        raise HTTPException(400, "Only pending bank-transfer payments can be rejected.")
     payment.status = "rejected"
     payment.confirmed_by = admin.id
     await ss.log_admin_action(db, admin.id, "reject_payment", "payment", str(payment_id),
@@ -506,10 +460,9 @@ async def research_analyse(
         supplied_hash=req.supplied_hash,
     )
     candidates = run_all_candidates(
-        sha512_hex=result.get("sha512_hash") or "",
-        decimal_str=str(result.get("decimal_value") or "0"),
+        hash_hex=result.get("sha512_hash") or "",
         mine_count=req.mine_count,
-        actual_mines=req.actual_mine_positions,
+        actual=req.actual_mine_positions,
     )
     rnd = Round(
         user_id=user.id,
@@ -526,7 +479,7 @@ async def research_analyse(
         notes=req.notes,
         actual_mine_positions=req.actual_mine_positions,
         candidate_results=candidates,
-        best_match_algorithm=candidates.get("best_match_algorithm") if isinstance(candidates, dict) else None,
+        best_match_algorithm=candidates.get("best_match") if isinstance(candidates, dict) else None,
         any_exact_match=bool(candidates.get("any_exact_match")) if isinstance(candidates, dict) else False,
     )
     db.add(rnd)

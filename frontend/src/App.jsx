@@ -49,6 +49,11 @@ function Shell({ children }) {
               ₦{Number(health.price_per_round_naira).toLocaleString()}/prediction
             </div>
           )}
+          {user?.subscription_active && user?.subscription_expires_at && (
+            <div style={{ fontSize: 11, marginTop: 4, opacity: 0.7 }}>
+              Until {new Date(user.subscription_expires_at).toLocaleString()}
+            </div>
+          )}
           <button className="btn btn-sm" style={{ marginTop: 8, width: '100%' }} onClick={logout}>
             Log out
           </button>

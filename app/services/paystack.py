@@ -11,8 +11,8 @@ settings = get_settings()
 
 
 def payments_ready() -> Tuple[bool, str]:
-    # The admin-controlled app_settings flag governs whether checkout is open.
-    # This helper only reports whether Paystack credentials are configured.
+    if not settings.PAYMENTS_ENABLED:
+        return False, "Payments disabled. Set PAYMENTS_ENABLED=true after configuring keys."
     if not settings.PAYSTACK_SECRET_KEY:
         return False, "PAYSTACK_SECRET_KEY not configured."
     if settings.PAYSTACK_MODE == "live" and settings.PAYSTACK_SECRET_KEY.startswith("sk_test_"):
@@ -72,37 +72,6 @@ async def verify_transaction(reference: str) -> dict:
         if r.status_code >= 400 or not data.get("status"):
             raise RuntimeError(data.get("message") or "Paystack verify failed")
         return data["data"]
-
-
-
-def validate_success_payload(
-    payload: dict,
-    *,
-    expected_reference: str,
-    expected_amount_kobo: int,
-    expected_currency: str,
-    expected_user_id: int,
-    expected_payment_id: int,
-) -> None:
-    """Raise ValueError unless a Paystack success payload matches our payment."""
-    if (payload.get("status") or "").lower() != "success":
-        raise ValueError("Payment is not successful")
-    if payload.get("reference") != expected_reference:
-        raise ValueError("Payment reference mismatch")
-    if (payload.get("currency") or "").upper() != expected_currency.upper():
-        raise ValueError("Payment currency mismatch")
-    try:
-        amount = int(payload.get("amount"))
-    except (TypeError, ValueError):
-        raise ValueError("Payment amount is missing or invalid")
-    if amount != expected_amount_kobo:
-        raise ValueError("Payment amount mismatch")
-
-    metadata = payload.get("metadata") or {}
-    if metadata.get("user_id") is not None and str(metadata.get("user_id")) != str(expected_user_id):
-        raise ValueError("Payment customer mismatch")
-    if metadata.get("payment_id") is not None and str(metadata.get("payment_id")) != str(expected_payment_id):
-        raise ValueError("Payment record mismatch")
 
 
 def verify_webhook_signature(body: bytes, signature: Optional[str]) -> bool:

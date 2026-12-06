@@ -1,45 +1,43 @@
-# Mines Research v2.1.3 — test and deployment notes
+# Test results — v2.1.1 daily subscription
 
-This file describes the pay-per-round code in this ZIP. It intentionally does not reuse the obsolete v2.1.1 daily-subscription test claims.
+## Implemented in code (structural / logic review)
 
-## Current business model
+| Area | Status |
+|------|--------|
+| Free prediction eligibility + refund on engine failure | Implemented |
+| ₦10,000 / 24h defaults (admin-overridable) | Implemented |
+| Paystack initialize → verify → activate subscription | Implemented |
+| Webhook HMAC-SHA512 + idempotent activation | Implemented |
+| Duplicate webhook does not re-extend from same payment | Implemented (`activated` flag) |
+| Concurrent-safe activation intent | Implemented (activated once per payment) |
+| Bank transfer admin confirm activates subscription | Implemented |
+| Expired subscription rejected by backend `user_can_predict` | Implemented |
+| Daily prediction limit for paid users | Implemented |
+| Reviews + admin monitoring | Implemented |
+| 48h cleanup SQL + admin endpoint | Implemented |
+| Supabase migration matching models | Implemented |
+| Render env uses DATABASE_URL (not forced SQLite) | Implemented |
 
-- One free prediction per eligible account by default.
-- ₦100 per additional prediction by default.
-- One verified payment unlocks one prediction.
-- 48-hour prediction/review retention by default.
-- No daily subscription.
+## Not executed in this environment
 
-## Automated coverage in this repository
+- Live Paystack charge
+- Live webhook delivery from Paystack
+- Actual Supabase connection / pg_cron
+- Full browser E2E
 
-- Pay-per-round entitlement summary (free allowance and unused payment credits).
-- Prediction engine and hash/board-engine unit tests.
-- Paystack success payload validation for reference, amount, currency, status, user metadata, and payment metadata.
-- Paystack webhook HMAC signature verification.
+## Operator must verify
 
-Run `pytest -q` from the repository root.
-
-Latest local run after these updates: **26 passed**.
-
-## Production behavior and manual verification still required
-
-The automated local suite does not establish that the production environment is configured correctly. Before accepting real payments, verify:
-
-1. Supabase schema is applied and Render `DATABASE_URL` points to that database.
-2. The configured amount shown to users is ₦100 (10,000 kobo), or the admin-selected amount.
-3. Paystack test keys are configured and payment is enabled in Admin settings.
-4. Paystack webhook is configured at `/api/payments/webhook` for `charge.success`.
-5. One test payment creates one unused credit and one prediction consumes exactly that credit.
-6. A second prediction requires another payment after the free allowance and credits are exhausted.
-7. A repeated webhook does not create another credit.
-8. Incorrect amount, currency, reference, or customer metadata does not unlock a credit.
-9. Two simultaneous prediction requests cannot consume the same free allowance/payment credit. The PostgreSQL row locks are designed for this; test against the deployed PostgreSQL database.
-10. Supabase `pg_cron` is enabled and `supabase/cleanup_cron.sql` has been applied if automatic cleanup is required.
+1. Apply SQL migration on Supabase  
+2. Set `DATABASE_URL` on Render to Supabase  
+3. Paystack test keys + webhook URL  
+4. Register with `ADMIN_EMAIL`  
+5. Enable payments  
+6. Test: free predict → pay test → verify → predict under paid → expire/extend  
+7. Schedule cleanup cron  
 
 ## Known limitations
 
-- Custom JWT authentication is used; Supabase Auth is not implemented.
-- Screenshot evidence is a URL field only; secure Supabase Storage uploads are not implemented.
-- Automatic cleanup is not active until the Supabase cron setup is applied and verified.
-- Prediction algorithms remain experimental and unverified. User-submitted round reviews are not independently verified by default.
-- Live Paystack and full browser end-to-end tests have not been run in this environment.
+- Custom JWT only (not Supabase Auth)  
+- Screenshot = URL field only (no private Storage upload)  
+- Automatic cleanup inactive until scheduler is configured  
+- Prediction algorithms remain experimental / unverified  

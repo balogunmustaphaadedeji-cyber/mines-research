@@ -1,4 +1,4 @@
--- Mines Research v2.1.2 – Supabase / PostgreSQL schema (pay-per-round model)
+-- Mines Research v2.1.1 – Supabase / PostgreSQL schema (daily subscription model)
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
@@ -184,7 +184,7 @@ VALUES (
 ON CONFLICT (version) DO NOTHING;
 
 INSERT INTO app_settings (key, value_json) VALUES
-  ('price_per_round_kobo', '{"value": 10000}'),
+  ('price_per_round_kobo', '{"value": 100}'),
   ('price_per_round_naira', '{"value": 100}'),
   ('free_predictions_per_account', '{"value": 1}'),
   ('history_retention_hours', '{"value": 48}'),
@@ -204,8 +204,7 @@ ALTER TABLE admin_audit_logs ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION cleanup_expired_predictions()
 RETURNS TABLE(deleted_predictions BIGINT, deleted_reviews BIGINT)
-LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
   pred_ids INTEGER[];
   del_preds BIGINT;
