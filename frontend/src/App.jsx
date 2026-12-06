@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Routes, Route, NavLink, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import Dashboard from './pages/Dashboard'
@@ -10,14 +9,14 @@ import Admin from './pages/Admin'
 import AdminLogin from './pages/AdminLogin'
 
 const customerNav = [
-  { to: '/', label: 'Dashboard', ico: '⌂', end: true },
-  { to: '/predict', label: 'Prediction', ico: '◈' },
-  { to: '/rounds', label: 'My Rounds', ico: '☰' },
-  { to: '/performance', label: 'Performance', ico: '%' },
+  { to: '/', label: 'Home', ico: '⌂', end: true },
+  { to: '/predict', label: 'Predict', ico: '◈' },
+  { to: '/rounds', label: 'Rounds', ico: '☰' },
+  { to: '/performance', label: 'Stats', ico: '%' },
   { to: '/account', label: 'Account', ico: '☺' },
 ]
 
-function NavItems({ onNavigate }) {
+function SideNavItems() {
   const { admin } = useAuth()
   return (
     <>
@@ -27,13 +26,12 @@ function NavItems({ onNavigate }) {
           to={n.to}
           end={n.end}
           className={({ isActive }) => (isActive ? 'active' : '')}
-          onClick={onNavigate}
         >
-          <span>{n.ico}</span> {n.label}
+          <span>{n.ico}</span> {n.label === 'Home' ? 'Dashboard' : n.label === 'Predict' ? 'Prediction' : n.label === 'Rounds' ? 'My Rounds' : n.label === 'Stats' ? 'Performance' : n.label}
         </NavLink>
       ))}
       {admin && (
-        <NavLink to="/admin" className={({ isActive }) => (isActive ? 'active' : '')} onClick={onNavigate}>
+        <NavLink to="/admin" className={({ isActive }) => (isActive ? 'active' : '')}>
           <span>⚙</span> Admin
         </NavLink>
       )}
@@ -41,18 +39,42 @@ function NavItems({ onNavigate }) {
   )
 }
 
-function Shell({ children }) {
-  const { user, admin, logout, adminLogout, health } = useAuth()
-  const [menuOpen, setMenuOpen] = useState(false)
+function BottomNav() {
+  const { admin } = useAuth()
+  return (
+    <nav className="bottom-nav" aria-label="Main">
+      {customerNav.map((n) => (
+        <NavLink
+          key={n.to}
+          to={n.to}
+          end={n.end}
+          className={({ isActive }) => (isActive ? 'active' : '')}
+        >
+          <span className="bn-ico">{n.ico}</span>
+          <span className="bn-label">{n.label}</span>
+        </NavLink>
+      ))}
+      {admin && (
+        <NavLink to="/admin" className={({ isActive }) => (isActive ? 'active' : '')}>
+          <span className="bn-ico">⚙</span>
+          <span className="bn-label">Admin</span>
+        </NavLink>
+      )}
+    </nav>
+  )
+}
 
+function Shell({ children }) {
+  const { user, admin, adminLogout, health } = useAuth()
   const price = health?.price_per_round_naira ?? 100
 
   return (
     <div className="app-shell">
+      {/* Desktop sidebar */}
       <aside className="sidebar">
         <div className="logo">MINES RESEARCH</div>
         <div className="logo-sub">Experimental · Not a guarantee</div>
-        <nav><NavItems /></nav>
+        <nav><SideNavItems /></nav>
         <div className="side-footer">
           {admin ? (
             <>
@@ -81,25 +103,23 @@ function Shell({ children }) {
         </div>
       </aside>
 
-      <div className="mobile-header">
+      {/* Mobile top bar (compact, no hamburger) */}
+      <header className="mobile-header">
         <div className="logo">MINES RESEARCH</div>
-        <button className="menu-btn" onClick={() => setMenuOpen(true)} aria-label="Menu">☰</button>
-      </div>
-      <div className={`mobile-nav-overlay ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} />
-      <div className={`mobile-drawer ${menuOpen ? 'open' : ''}`}>
-        <div className="logo">MINES RESEARCH</div>
-        <div className="logo-sub">Experimental · Not a guarantee</div>
-        <nav style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, padding: '0 10px' }}>
-          <NavItems onNavigate={() => setMenuOpen(false)} />
-        </nav>
-        <div className="side-footer">
+        <div className="mobile-header-meta">
           {admin ? (
-            <button className="btn btn-sm btn-secondary btn-block" onClick={() => { adminLogout(); setMenuOpen(false) }}>End admin</button>
+            <span className="badge badge-warn">ADMIN</span>
           ) : (
-            <div className="guest-label">{user?.display_name || 'Guest'}</div>
+            <span className={`badge ${user?.free_predictions_remaining > 0 || user?.unused_payment_credits > 0 ? 'badge-free' : 'badge-paid'}`}>
+              {user?.free_predictions_remaining > 0
+                ? `${user.free_predictions_remaining} FREE`
+                : user?.unused_payment_credits > 0
+                  ? `${user.unused_payment_credits} CREDIT`
+                  : 'PAY'}
+            </span>
           )}
         </div>
-      </div>
+      </header>
 
       <main className="main">
         {health?.announcement && (
@@ -110,6 +130,9 @@ function Shell({ children }) {
         )}
         {children}
       </main>
+
+      {/* Mobile bottom navigation */}
+      <BottomNav />
     </div>
   )
 }
